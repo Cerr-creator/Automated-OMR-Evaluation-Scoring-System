@@ -1,0 +1,69 @@
+import cv2
+
+
+def decide_answers(bubble_list: list, threshold=0.2) -> list:
+"""Make a best-effort decision for each question. If multiple choices exceed threshold, mark as ambiguous.
+Returns list length TOTAL_QUESTIONS of either 0-3 or -1 for ambiguous/unanswered.
+"""
+answers = [ -1 ] * TOTAL_QUESTIONS
+# group by question
+from collections import defaultdict
+qmap = defaultdict(list)
+for b in bubble_list:
+qidx_global = b['subject_index']*QUESTIONS_PER_SUBJECT + b['question_index']
+qmap[qidx_global].append(b)
+for q in range(TOTAL_QUESTIONS):
+opts = qmap[q]
+opts_sorted = sorted(opts, key=lambda x: x['filled'], reverse=True)
+if not opts_sorted:
+answers[q] = -1
+continue
+top = opts_sorted[0]
+if top['filled'] < threshold:
+answers[q] = -1
+continue
+# if second best is close to top, mark ambiguous
+if len(opts_sorted) > 1 and opts_sorted[1]['filled'] > 0.6 * top['filled']:
+answers[q] = -1 # ambiguous
+continue
+answers[q] = top['choice_index']
+return answers
+
+
+
+
+def score_answers(answers:list, answer_key: list) -> tuple:
+"""Compute per-subject and total scores. answer_key is list of size TOTAL_QUESTIONS with ints 0-3.
+Returns (subject_scores_dict, total)
+"""
+subject_scores = [0]*NUM_SUBJECTS
+for i, a in enumerate(answers):
+correct = answer_key[i]
+subj = i // QUESTIONS_PER_SUBJECT
+if a == correct:
+subject_scores[subj] += 1
+total = sum(subject_scores)
+# map subjects to names Subject1..Subject5
+subject_names = {f"subject_{i+1}": subject_scores[i] for i in range(NUM_SUBJECTS)}
+return subject_names, total
+
+
+
+
+def create_overlay(warped_color: np.ndarray, bubble_list: list, answers:list) -> np.ndarray:
+out = warped_color.copy()
+for b in bubble_list:
+rtop, rbottom, cleft, cright = b['bbox']
+# draw rectangle
+cv2.rectangle(out, (cleft, rtop), (cright, rbottom), (0,255,0), 1)
+# optionally draw chosen answers
+for q_idx, ans in enumerate(answers):
+if ans < 0: continue
+subj = q_idx // QUESTIONS_PER_SUBJECT
+q = q_idx % QUESTIONS_PER_SUBJECT
+# find bubble in bubble_list
+for b in bubble_list:
+if b['subject_index']==subj and b['question_index']==q and b['choice_index']==ans:
+rtop, rbottom, cleft, cright = b['bbox']
+cv2.rectangle(out, (cleft, rtop), (cright, rbottom), (0,0,255), 2)
+
